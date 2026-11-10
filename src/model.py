@@ -146,12 +146,14 @@ def sos_swq_tmin(
     Fcrit: float, # total forcing parameter
     verbose: bool=False
 ):
-    # Check whether precipitation forcing meets Preq
+    # Encode precip forcing as sigmoid response
     P_sigmoid = 1 / (1 + np.exp(-b * (precipitation - c)))
+
+    # Find when precip forcing is reached
     Sw = np.cumsum(P_sigmoid, axis=-1)
     k = np.where(Sw >= Preq, 1, 0)
 
-    # Accumulate temperature forcing
+    # Accumulate temperature forcing after precip forcing is reached
     T_forcing = k * np.maximum(0, tavg - Tb)
     Sf = np.cumsum(T_forcing, axis=-1)
 
