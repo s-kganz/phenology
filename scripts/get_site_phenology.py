@@ -35,6 +35,24 @@ if __name__ == "__main__":
     # Read them in as dataframes
     transition_dfs = tqdm(map(read_site_phenology, transition_file_objs), total=len(transition_file_objs))
 
-    # Concat and save
-    pd.concat(transition_dfs).to_parquet(OUTPUT)
-    
+    # Concat
+    transitions = pd.concat(transition_dfs)
+        
+    # Add a column mapping phenocam veg types onto SOILWAT. We do this
+    # in the transition data instead of site metadata so that we 
+    # capture differences in vegetation within a site.
+    transitions = transitions.assign(
+        soilwat_veg_type = lambda x: x.veg_type.map({
+            'GR': "Grasses", 
+            'DB': "Deciduous Forest",
+            'EN': "Evergreen Forest",
+            'SH': "Shrubs",
+            'UN': "Understory"
+        })
+    )
+
+    print(transitions.soilwat_veg_type.value_counts())
+
+    transitions.to_parquet(OUTPUT)
+
+
