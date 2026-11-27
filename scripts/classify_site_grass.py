@@ -13,8 +13,8 @@ import rioxarray
 import numpy as np
 from matplotlib import pyplot as plt
 
-SITE_IN_USA = pd.read_parquet("phenocam_site_in_usa.parquet")
-OUTPUT = "phenocam_site_in_usa_grass.parquet"
+SITE_IN_USA = pd.read_parquet("data_working/phenocam_site_in_usa.parquet")
+OUTPUT = "data_working/phenocam_site_in_usa_grass.parquet"
 
 GRASS_GENERA = pd.read_excel("data_in/nph12942-sup-0005-tables3.xls", skiprows=7)\
     .assign(genus = lambda x: x["Genus Authority"].str.split(" ", n=0).str[0].str.lower())

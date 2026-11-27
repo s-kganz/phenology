@@ -2,11 +2,11 @@ import pandas as pd
 import numpy as np
 from skimage.filters import threshold_otsu
 
-META = pd.read_parquet("phenocam_site_in_usa.parquet")
-PHENO = pd.read_parquet("phenocam_site_in_usa_phenology.parquet")
+META = pd.read_parquet("data_working/phenocam_site_in_usa.parquet")
+PHENO = pd.read_parquet("data_working/phenocam_site_in_usa_phenology.parquet")
 GCC_FIELD = "gcc_90"
 TRANSITION_UNCRT_MAX = 30 # days
-OUTPUT = "phenocam_site_in_usa_phenology_clean.parquet"
+OUTPUT = "data_working/phenocam_site_in_usa_phenology_clean.parquet"
 
 
 if __name__ == "__main__":

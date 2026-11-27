@@ -8,8 +8,8 @@ ESM = ["BNU-ESM", "IPSL-CM5A-MR"]
 VAR = ["pr", "tasmax"]
 YEAR_RANGE = ["2006_2025", "2066_2085"]
 
-SITE_META = "phenocam_site_in_usa.parquet"
-OUTPUT = "phenocam_site_in_usa_climate_maca.parquet"
+SITE_META = "data_working/phenocam_site_in_usa.parquet"
+OUTPUT = "data_working/phenocam_site_in_usa_climate_maca.parquet"
 
 def get_site_timeseries(sitename: str, rowmeta: pd.Series, dataset) -> pd.DataFrame:
     lat = rowmeta["lat"]

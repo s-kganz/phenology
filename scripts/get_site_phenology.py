@@ -6,8 +6,8 @@ import os
 
 earthaccess.login()
 
-SITE_META = "phenocam_site_in_usa.parquet"
-OUTPUT = "phenocam_site_in_usa_phenology.parquet"
+SITE_META = "data_working/phenocam_site_in_usa.parquet"
+OUTPUT = "data_working/phenocam_site_in_usa_phenology.parquet"
 
 def read_site_phenology(f: earthaccess.store.EarthAccessFile) -> pd.DataFrame:
     return pd.read_csv(io.BytesIO(f.read()), skiprows=16)

@@ -7,9 +7,9 @@ import zipfile
 import os
 import numpy as np
 
-SITE_META = "phenocam_site_in_usa.parquet"
+SITE_META = "data_working/phenocam_site_in_usa.parquet"
 DAYMET_VARS = ["tmin", "tmax", "prcp", "vp"]
-OUTPUT = "phenocam_site_in_usa_climate.parquet"
+OUTPUT = "data_working/phenocam_site_in_usa_climate.parquet"
 START_YEAR = 1990
 END_YEAR = 2025
 
