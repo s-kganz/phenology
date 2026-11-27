@@ -6,3 +6,4 @@ skops
 nbstripout
 pyyaml
 xlrd
+snakemake
