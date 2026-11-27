@@ -3,6 +3,7 @@ import pandas as pd
 import geopandas as gpd
 import numpy as np
 import statistics
+import shapely
 
 earthaccess.login()
 
@@ -10,9 +11,10 @@ OUTPUT = "data_working/phenocam_site_meta.parquet"
 OUTPUT_FILTERED = "data_working/phenocam_site_in_usa.parquet"
 TARGET_VEG_TYPES = ["DB", "DN", "EB", "EN", "GR", "SH", "UN"]
 
-# Get CONUS polygon for spatial filtering
-CONUS = gpd.read_file("data_in/ne_110m_admin_1_states_provinces.shp")\
-    .query("iso_a2 == 'US' and name != 'Alaska' and name != 'Hawaii'")\
+# Get polygon for spatial filtering
+# Canada, US, or Mexico but not Hawaii
+CONUS = gpd.read_file("data_in/ne_10m_admin_1_states_provinces.shp")\
+    .query("(iso_a2 == 'US' or iso_a2 == 'CA' or iso_a2 == 'MX') and name != 'Hawaii'")\
     .union_all()
 
 GRASS = pd.read_excel("data_in/nph12942-sup-0005-tables3.xls", skiprows=7)\
@@ -23,8 +25,6 @@ with open("data_in/phenocam_sites_to_exclude.txt") as f:
 
 def read_site_meta(f):
     return pd.read_json(f)["phenocam_site"].transpose()
-
-
 
 if __name__ == "__main__":
     # Get metadata, possibly from earthdata
@@ -50,7 +50,7 @@ if __name__ == "__main__":
     site_meta_filter = site_meta_filter[site_meta_filter.primary_veg_type.isin(TARGET_VEG_TYPES)]
     print(f"After vegetation filter, {site_meta_filter.shape[0]} sites left")
 
-    # Convert to geodataframe for spatial filter to CONUS
+    # Convert to geodataframe for spatial filter to daymet
     site_meta_filter = gpd.GeoDataFrame(
         site_meta_filter,
         geometry=gpd.points_from_xy(site_meta_filter["lon"], site_meta_filter["lat"]),

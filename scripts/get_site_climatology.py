@@ -10,7 +10,7 @@ import numpy as np
 SITE_META = "data_working/phenocam_site_in_usa.parquet"
 DAYMET_VARS = ["tmin", "tmax", "prcp", "vp"]
 OUTPUT = "data_working/phenocam_site_in_usa_climate.parquet"
-START_YEAR = 1990
+START_YEAR = 1980
 END_YEAR = 2025
 
 def get_site_timeseries(sitename: str, rowmeta: pd.Series) -> pd.DataFrame:
@@ -18,8 +18,12 @@ def get_site_timeseries(sitename: str, rowmeta: pd.Series) -> pd.DataFrame:
     # if available.
     lat = rowmeta["lat"]
     lon = rowmeta["lon"]
-    site_ts = extract_timeseries(START_YEAR, END_YEAR, lat, lon, DAYMET_VARS)
-    site_ts["src"] = "daymet"
+    try:
+        site_ts = extract_timeseries(START_YEAR, END_YEAR, lat, lon, DAYMET_VARS)
+        site_ts["src"] = "daymet"
+    except pd.errors.EmptyDataError as e:
+        print(f"Site {sitename} is not in Daymet NA bounds.")
+        site_ts = None
 
     if (
         rowmeta["flux_data"] and 
@@ -54,7 +58,12 @@ if __name__ == "__main__":
     with tqdm(meta.iterrows(), total=meta.shape[0]) as pbar:
         for i, r in pbar:
             pbar.set_description(i)
-            all_site_ts.append(get_site_timeseries(i, r))
+            ts = get_site_timeseries(i, r)
+            if ts is None:
+                print(f"No data available for {i}")
+                continue
+            else:
+                all_site_ts.append(ts)
 
     all_site_ts_df = pd.concat(all_site_ts)
     all_site_ts_df.to_parquet(OUTPUT)
