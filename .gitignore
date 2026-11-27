@@ -1,5 +1,6 @@
 # Data directories
 data_in/
+data_working/
 
 # Other directories
 .ipynb_checkpoints/
