@@ -1,6 +1,7 @@
 # Data directories
 data_in/
 data_working/
+lightning_logs/
 
 # Other directories
 .ipynb_checkpoints/
