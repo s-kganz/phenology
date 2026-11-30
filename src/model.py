@@ -165,6 +165,65 @@ def sos_swq_tmin_with_diagnostics(tavg, tmin, precipitation,
 
     return doy_sos, precip_shortfall, forcing_shortfall
 
+def sigmoid(x: np.ndarray) -> np.ndarray:
+    return 1.0 / (1 + np.exp(-x))
+
+def sos_swq_tmin_with_softstep(
+    tavg: np.ndarray[float], tmin: np.ndarray[float], prcp: np.ndarray[float],
+    b: float, c: float, # precip sigmoid
+    Preq: float, # cumulative precip requirement
+    Tthres: float, Tb: float, # temperature forcing parameters
+    Fcrit: float, # total forcing parameter
+    softstep_sharpness: float, # transition sharpness parameter
+    verbose: bool=False
+):
+    '''
+    Replicates sos_swq_tmin but with sigmoidal softsteps instead of
+    discrete transitions. This implementation is provided to ensure
+    parity with th torch model.
+    '''
+    # Precip forcing
+    P_sigmoid = sigmoid(b * (prcp - c))
+    Sw = np.cumsum(P_sigmoid, axis = -1)
+    k = sigmoid(softstep_sharpness * (Sw - Preq))
+
+    # Temperature forcing
+    T_forcing = k * np.maximum(0, tavg - Tb)
+    Sf = np.cumsum(T_forcing, axis=-1)
+
+    # Reset Sf when tmin < Tthres
+    # reset_vals == Sf when tmin < Tthres, and 0 otherwise
+    reset_vals = Sf * sigmoid(softstep_sharpness * (Tthres - tmin))
+    # cummax returns a tuple of values, indices. We just need the values.
+    subtract_mask = np.maximum.accumulate(reset_vals, axis=-1)
+    Sf_with_reset = Sf - subtract_mask
+
+    # Use softstep to get threshold when Sf > Fcrit
+    crossed = sigmoid(softstep_sharpness * (Sf_with_reset - Fcrit))
+    # A Large difference in crossing value implies greenup happened
+    cross_diff = np.diff(crossed, n=1, axis=-1, prepend=0)
+    # Force positive diff so that resets late in the year don't break anything
+    # and so that we don't have a fully zero time series.
+    cross_diff = np.maximum(1e-5, cross_diff)
+    # Normalize diff so that weighted average is on same scale as DOY
+    cross_diff_norm = cross_diff / np.sum(cross_diff, axis=-1, keepdims=True)
+
+    doys = np.arange(cross_diff_norm.shape[-1]) + 1
+
+    doy_cross = np.sum(cross_diff_norm * doys, axis=-1)
+    
+    if verbose:
+        return (
+            P_sigmoid,
+            Sw,
+            k,
+            T_forcing,
+            Sf,
+            doy_cross
+        )
+    else:
+        return doy_cross
+
 def sos_thermal_time(
     tavg: np.ndarray[float], tmin: np.ndarray[float],
     Tthres: float,
