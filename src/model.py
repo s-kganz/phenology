@@ -67,9 +67,27 @@ def angular_absolute_error(y_true, y_hat, cycle_length=365):
 
     return error_rad / to_rad
 
+def angular_signed_error(y_true, y_hat, cycle_length=365):
+    to_rad = (2 * np.pi) / cycle_length
+    
+    y_true_rad = y_true * to_rad
+    y_hat_rad  = y_hat  * to_rad
+
+    # Take residual with smaller absolute value
+    resid1 = y_hat_rad - y_true_rad
+    resid2 = 2*np.pi - (y_hat_rad - y_true_rad)
+
+    error_rad = np.where(np.abs(resid1) < np.abs(resid2), resid1, resid2)
+
+    return error_rad / to_rad
+
 def angular_root_mean_square_error(y_true, y_hat, cycle_length=365):
     residual = angular_absolute_error(y_true, y_hat, cycle_length)
     return np.sqrt(np.mean(residual ** 2))
+
+def angular_norm_mean_square_error(y_true: np.ndarray, y_hat: np.ndarray, cycle_length=365) -> float:
+    residual = angular_absolute_error(y_true, y_hat, cycle_length=cycle_length)
+    return np.mean(residual) / y_true.std()
 
 def model_performance(y_true, y_hat, cycle_length=365):
     return pd.DataFrame(data=dict(
@@ -80,63 +98,6 @@ def model_performance(y_true, y_hat, cycle_length=365):
             angular_root_mean_square_error(y_true, y_hat, cycle_length)
         ]
     ))
-
-def greenup_activity(
-    temperature: np.ndarray[float], precipitation: np.ndarray[float], 
-    tmin: float, 
-    temp_sigmoid_inflection: float, temp_sigmoid_slope: float,
-    prcp_sigmoid_inflection: float, prcp_sigmoid_slope: float,
-    verbose: bool=False
-):
-    """Predict vegetation activity from cumulative temperature and precipitation forcing.
-
-    Temperature forcing accumulates as degree-days above `tmin`. All precipitation
-    contributes directly to forcing.
-
-    Parameters
-    ----------
-    temperature : array-like
-        Daily air temperature time series.
-    precipitation : array-like
-        Daily precipitation time series, same length as `temperature`.
-    tmin : array-like
-        Minimum temperature threshold for degree-day accumulation (fitted parameter).
-    (temp|prcp)_sigmoid_(inflection|slope) : array-like
-        Fitted parameters controlling the cumulative forcing function.
-    verbose : bool
-        Whether to return the temp/prcp forcing function output alongside overall
-        vegetation activity.
-
-    Returns
-    -------
-    array-like
-        Time series of predicted vegetation activity in the range 0-1. If `verbose`,
-        returns `(temp_forcing, prcp_forcing, total_forcing)`.
-    """
-    #temperature = np.asarray(temperature, dtype=float)
-    #precipitation = np.asarray(precipitation, dtype=float)
-
-    if temperature.shape != precipitation.shape:
-        raise ValueError("temperature and precipitation must have the same shape")
-
-    # Degree-day temperature forcing, clipped at zero
-    temp_forcing = np.maximum(temperature - tmin, 0.0)
-    temp_forcing_cumulative = np.cumsum(temp_forcing, axis=1)
-
-    # Precipitation forcing is just the sum
-    prcp_forcing_cumulative = np.cumsum(precipitation, axis=1)
-
-    # Calculate sigomid responses
-    temp_forcing_sigmoid = expit(np.exp(temp_sigmoid_slope) * (temp_forcing_cumulative - temp_sigmoid_inflection))
-    prcp_forcing_sigmoid = expit(np.exp(prcp_sigmoid_slope) * (prcp_forcing_cumulative - prcp_sigmoid_inflection))
-
-    # Multiply
-    total_forcing = temp_forcing_sigmoid * prcp_forcing_sigmoid
-
-    if verbose:
-        return temp_forcing_sigmoid, prcp_forcing_sigmoid, total_forcing
-    else:
-        return total_forcing
 
 def sos_swq_tmin(
     tavg: np.ndarray[float], tmin: np.ndarray[float], precipitation: np.ndarray[float],
@@ -178,6 +139,31 @@ def sos_swq_tmin(
     else:
         return doy_sos
 
+def sos_swq_tmin_with_diagnostics(tavg, tmin, precipitation,
+                                   b, c, Preq, Tthres, Tb, Fcrit):
+    """Same mechanics as sos_swq_tmin, but also returns, per sample:
+      - doy_sos   : DOY, with never-reached cases set to n_days (end of
+                    record = "very late") instead of the misleading 0.
+      - precip_shortfall : max(0, Preq - Sw_final) / Preq  (0 if reached)
+      - forcing_shortfall: max(0, Fcrit - Sf_max) / Fcrit  (0 if reached)
+    Works for a single sample (1-D daily arrays) or batched (2-D, axis=-1
+    is the day axis), matching sos_swq_tmin's own broadcasting.
+    """
+    P_sigmoid, Sw, k, T_forcing, Sf, doy_sos = sos_swq_tmin(
+        tavg, tmin, precipitation, b, c, Preq, Tthres, Tb, Fcrit, verbose=True
+    )
+    n_days = tavg.shape[-1]
+
+    precip_reached = Sw[..., -1] >= Preq
+    forcing_reached = np.any(Sf >= Fcrit, axis=-1)
+    never_reached = ~(precip_reached & forcing_reached)
+
+    doy_sos = np.where(never_reached, n_days, doy_sos)
+
+    precip_shortfall = np.maximum(0.0, Preq - Sw[..., -1]) / np.maximum(Preq, 1e-8)
+    forcing_shortfall = np.maximum(0.0, Fcrit - np.max(Sf, axis=-1)) / np.maximum(Fcrit, 1e-8)
+
+    return doy_sos, precip_shortfall, forcing_shortfall
 
 def sos_swq_tmin_duration(
     tavg: np.ndarray[float], tmin: np.ndarray[float], precipitation: np.ndarray[float],
