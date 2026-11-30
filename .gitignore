@@ -5,6 +5,7 @@ lightning_logs/
 
 # Other directories
 .ipynb_checkpoints/
+.snakemake/
 __pycache__/
 figures/
 
