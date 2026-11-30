@@ -165,23 +165,6 @@ def sos_swq_tmin_with_diagnostics(tavg, tmin, precipitation,
 
     return doy_sos, precip_shortfall, forcing_shortfall
 
-def sos_swq_tmin_duration(
-    tavg: np.ndarray[float], tmin: np.ndarray[float], precipitation: np.ndarray[float],
-    b: float, c: float, # precip sigmoid
-    Preq: float, # cumulative precip requirement
-    Tthres: float, Tb: float, # temperature forcing parameters
-    Fcrit: float # total forcing parameter
-):
-    '''
-    Get the time to reach Preq and Fcrit in the sos_swq_tmin model
-    '''
-    P_sigmoid, Sw, k, T_forcing, Sf, doy_sos = sos_swq_tmin(tavg, tmin, precipitation, b, c, Preq, Tthres, Tb, Fcrit, verbose=True)
-
-    time_to_preq  = np.argmax(k, axis=-1) + 1
-    time_to_fcrit = np.argmax(Sf >= Fcrit, axis=-1) + 1 - time_to_preq
-
-    return time_to_preq, time_to_fcrit
-
 def sos_thermal_time(
     tavg: np.ndarray[float], tmin: np.ndarray[float],
     Tthres: float,
