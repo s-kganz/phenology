@@ -1,7 +1,9 @@
 import numpy as np
 from scipy.special import expit
+from scipy.signal import fftconvolve
 from sklearn.base import BaseEstimator, TransformerMixin
 import pandas as pd
+from typing import Literal
 
 class CircularTransformer(BaseEstimator, TransformerMixin):
     '''
@@ -224,34 +226,81 @@ def sos_swq_tmin_with_softstep(
     else:
         return doy_cross
 
-def sos_thermal_time(
-    tavg: np.ndarray[float], tmin: np.ndarray[float],
-    Tthres: float,
-    Tb: float,
-    Fcrit: float,
-    verbose: bool=False
+def eos_cdd_w3_with_softstep(
+    # Daily weather arrays
+    tmin: np.ndarray[float], prcp: np.ndarray[float],
+    # Accumulation parameters
+    tbase: np.ndarray[float], alpha: np.ndarray[float], 
+    # Threshold parameters
+    Fcrit: np.ndarray[float], Pcrit: np.ndarray[float],
+    # Delay parameters
+    sos_doy: np.ndarray[float], dp: int, dt: int,
+    softstep_sharpness: float=1.0,
+    verbose: bool=False, 
+    threshold: Literal["or", "and"]="or"
 ):
     '''
-    Thermal time start of season model, including the low-temperature reset
-    parameter from Post et al. (2022).
-    '''
-    # Accumulate temperature forcing
-    T_forcing = np.maximum(0, tavg - Tb)
-    Sf = np.cumsum(T_forcing, axis=-1)
+    Implementation of the CDD_W3 model from [https://doi.org/10.1007/s00442-025-05675-7]
+    with softstep thresholding to ensure differentiability.
 
-    # Reset the cumsum when temprature < Tthres
-    reset_vals = np.zeros_like(T_forcing)
-    reset_indices = np.where(tmin <= Tthres)
-    reset_vals[reset_indices] = Sf[reset_indices]
-    subtract_mask = np.maximum.accumulate(reset_vals, axis=-1)
-    Sf = Sf - subtract_mask
-    doy_sos = np.argmax(Sf >= Fcrit, axis=-1)
+    The `verbose` parameter controls whether intermediate calculations
+    are returned for debugging. The `threshold` parameter controls whether
+    reaching one of Fcrit or Pcrit triggers EOS, or whether both thresholds
+    must be reached to trigger EOS.
+    '''
+    # Constant to prevent anything from happening until after
+    # sos_doy + dt days into the time series.
+    doy = np.arange(tmin.shape[-1])[:, np.newaxis] + 1
+    doy_grid = np.tile(doy, (tmin.shape[0], 1))
+    dt_k = sigmoid(softstep_sharpness * (doy_grid - (sos_doy+dt)))
+
+    # Temperature forcing accumulates when tmin < tbase
+    # n.b. accumulation is positive
+    cdd = np.maximum(0, tbase - tmin) * dt_k
+    cdd_acc = np.cumsum(cdd, axis=-1)
+    Sf = sigmoid(softstep_sharpness * (cdd_acc - Fcrit))
+
+    # Track a weighted moving sum of precip. Since dp is allowed to vary across
+    # transitions we have to build a ragged kernel whose shape is defined
+    # by the largest lookback window. The FFT convolve is effectively doing
+    # the weighted sum.
+    dp_max = np.max(dp)
+    lookback_idx = np.tile(np.arange(dp_max), (dp.shape[0], 1))
+    kernel = alpha ** lookback_idx
+    fullconv = fftconvolve(prcp, kernel[:, ::-1], mode="full", axis=-1)
+    # This slice is equivalent to the zero-padded, right-aligned correlation
+    rightconv = fullconv[:, :prcp.shape[-1]]
+    Sw = sigmoid(softstep_sharpness * (Pcrit - rightconv)) * dt_k
+
+    if threshold == "and":
+        crossed = Sw * Sf
+    elif threshold == "or":
+        crossed = np.maximum(Sw, Sf)
+
+    cross_diff = np.diff(crossed, n=1, axis=-1, prepend=0)
+    cross_diff = np.maximum(1e-5, cross_diff)
+    cross_diff_norm = cross_diff / np.sum(cross_diff, axis=-1, keepdims=True)
+
+    doy_cross = np.sum(cross_diff_norm * doy, axis=-1)
 
     if verbose:
         return (
+            dt_k,
+            cdd_acc,
             Sf,
-            T_forcing,
-            doy_sos
+            rightconv,
+            Sw,
+            crossed,
+            doy_cross
         )
     else:
-        return doy_sos
+        return doy_cross
+
+    
+    
+
+    
+    
+    
+
+
