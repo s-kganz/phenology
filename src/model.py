@@ -1,5 +1,4 @@
 import numpy as np
-from scipy.special import expit
 from scipy.signal import fftconvolve
 from sklearn.base import BaseEstimator, TransformerMixin
 import pandas as pd
@@ -184,10 +183,14 @@ def sos_swq_tmin_with_softstep(
     discrete transitions. This implementation is provided to ensure
     parity with th torch model.
     '''
+    # Do this import in the function so dask workers can find 
+    # expit.
+    from scipy.special import expit
+    
     # Precip forcing
-    P_sigmoid = sigmoid(b * (prcp - c))
+    P_sigmoid = expit(b * (prcp - c))
     Sw = np.cumsum(P_sigmoid, axis = -1)
-    k = sigmoid(softstep_sharpness * (Sw - Preq))
+    k = expit(softstep_sharpness * (Sw - Preq))
 
     # Temperature forcing
     T_forcing = k * np.maximum(0, tavg - Tb)
@@ -195,15 +198,18 @@ def sos_swq_tmin_with_softstep(
 
     # Reset Sf when tmin < Tthres
     # reset_vals == Sf when tmin < Tthres, and 0 otherwise
-    reset_vals = Sf * sigmoid(softstep_sharpness * (Tthres - tmin))
+    reset_vals = Sf * expit(softstep_sharpness * (Tthres - tmin))
     # cummax returns a tuple of values, indices. We just need the values.
     subtract_mask = np.maximum.accumulate(reset_vals, axis=-1)
     Sf_with_reset = Sf - subtract_mask
 
     # Use softstep to get threshold when Sf > Fcrit
-    crossed = sigmoid(softstep_sharpness * (Sf_with_reset - Fcrit))
+    crossed = expit(softstep_sharpness * (Sf_with_reset - Fcrit))
+    # Once threshold is reached, prevent going back toward zero if e.g.
+    # fall frost resets Sf.
+    crossed_mono = np.maximum.accumulate(crossed, axis=-1)
     # A Large difference in crossing value implies greenup happened
-    cross_diff = np.diff(crossed, n=1, axis=-1, prepend=0)
+    cross_diff = np.diff(crossed_mono, n=1, axis=-1, prepend=0)
     # Force positive diff so that resets late in the year don't break anything
     # and so that we don't have a fully zero time series.
     cross_diff = np.maximum(1e-5, cross_diff)
@@ -221,6 +227,7 @@ def sos_swq_tmin_with_softstep(
             k,
             T_forcing,
             Sf,
+            Sf_with_reset,
             doy_cross
         )
     else:
