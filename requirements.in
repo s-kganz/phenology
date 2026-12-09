@@ -8,3 +8,5 @@ pyyaml
 xlrd
 snakemake
 pydap>=3.5.10
+adlfs
+planetary-computer
