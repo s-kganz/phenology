@@ -1,36 +1,7 @@
 import numpy as np
 from scipy.signal import fftconvolve
-from sklearn.base import BaseEstimator, TransformerMixin
 import pandas as pd
 from typing import Literal
-
-class CircularTransformer(BaseEstimator, TransformerMixin):
-    '''
-    Implements an angular transformation of the target variable. This transformation
-    is used in, for example:
-
-    https://bg.copernicus.org/articles/17/3991/2020/
-    '''
-    def __init__(self, cycle_length=365):
-        self.cycle_length = cycle_length
-        self.to_rad_ = (2 * np.pi) / cycle_length
-        self.mean_angle_ = None
-
-    def to_radians(self, x):
-        return x * self.to_rad_
-
-    def from_radians(self, x):
-        return x / self.to_rad_
-        
-    def fit(self, X, y=None):
-        self.mean_angle_ = np.mean(self.to_radians(X))
-        return self
-        
-    def transform(self, X, y=None):
-        return np.tan((self.to_radians(X) - self.mean_angle_) / 2)
-
-    def inverse_transform(self, X, y=None):
-        return self.from_radians(2 * np.atan(X) + self.mean_angle_)
 
 def jammalamadaka_sharma_corr(alpha, beta, cycle_length=365):
     """
@@ -99,75 +70,6 @@ def model_performance(y_true, y_hat, cycle_length=365):
             angular_root_mean_square_error(y_true, y_hat, cycle_length)
         ]
     ))
-
-def sos_swq_tmin(
-    tavg: np.ndarray[float], tmin: np.ndarray[float], precipitation: np.ndarray[float],
-    b: float, c: float, # precip sigmoid
-    Preq: float, # cumulative precip requirement
-    Tthres: float, Tb: float, # temperature forcing parameters
-    Fcrit: float, # total forcing parameter
-    verbose: bool=False
-):
-    # Encode precip forcing as sigmoid response
-    P_sigmoid = 1 / (1 + np.exp(-b * (precipitation - c)))
-
-    # Find when precip forcing is reached
-    Sw = np.cumsum(P_sigmoid, axis=-1)
-    k = np.where(Sw >= Preq, 1, 0)
-
-    # Accumulate temperature forcing after precip forcing is reached
-    T_forcing = k * np.maximum(0, tavg - Tb)
-    Sf = np.cumsum(T_forcing, axis=-1)
-
-    # Reset the cumsum when temprature < Tthres
-    reset_vals = np.zeros_like(T_forcing)
-    reset_indices = np.where(tmin <= Tthres)
-    reset_vals[reset_indices] = Sf[reset_indices]
-    subtract_mask = np.maximum.accumulate(reset_vals, axis=-1)
-    Sf = Sf - subtract_mask
-    doy_sos = np.argmax(Sf >= Fcrit, axis=-1)
-    
-    # Return running arrays so we can verify that this works
-    if verbose:
-        return (
-            P_sigmoid,
-            Sw,
-            k,
-            T_forcing,
-            Sf,
-            doy_sos
-        )
-    else:
-        return doy_sos
-
-def sos_swq_tmin_with_diagnostics(tavg, tmin, precipitation,
-                                   b, c, Preq, Tthres, Tb, Fcrit):
-    """Same mechanics as sos_swq_tmin, but also returns, per sample:
-      - doy_sos   : DOY, with never-reached cases set to n_days (end of
-                    record = "very late") instead of the misleading 0.
-      - precip_shortfall : max(0, Preq - Sw_final) / Preq  (0 if reached)
-      - forcing_shortfall: max(0, Fcrit - Sf_max) / Fcrit  (0 if reached)
-    Works for a single sample (1-D daily arrays) or batched (2-D, axis=-1
-    is the day axis), matching sos_swq_tmin's own broadcasting.
-    """
-    P_sigmoid, Sw, k, T_forcing, Sf, doy_sos = sos_swq_tmin(
-        tavg, tmin, precipitation, b, c, Preq, Tthres, Tb, Fcrit, verbose=True
-    )
-    n_days = tavg.shape[-1]
-
-    precip_reached = Sw[..., -1] >= Preq
-    forcing_reached = np.any(Sf >= Fcrit, axis=-1)
-    never_reached = ~(precip_reached & forcing_reached)
-
-    doy_sos = np.where(never_reached, n_days, doy_sos)
-
-    precip_shortfall = np.maximum(0.0, Preq - Sw[..., -1]) / np.maximum(Preq, 1e-8)
-    forcing_shortfall = np.maximum(0.0, Fcrit - np.max(Sf, axis=-1)) / np.maximum(Fcrit, 1e-8)
-
-    return doy_sos, precip_shortfall, forcing_shortfall
-
-def sigmoid(x: np.ndarray) -> np.ndarray:
-    return 1.0 / (1 + np.exp(-x))
 
 def sos_swq_tmin_with_softstep(
     tavg: np.ndarray[float], tmin: np.ndarray[float], prcp: np.ndarray[float],
