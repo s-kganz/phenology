@@ -1,5 +1,4 @@
 from dataclasses import dataclass
-from typing import Callable
 import numpy as np
 
 # Grassland sites used in AK Post SOS paper
@@ -15,20 +14,39 @@ class ParamSpec:
     name: str
     bounds: tuple[float, float]
 
-SOS_MODEL_SPEC: dict[str, ParamSpec] = {
-    "b":      ParamSpec("b",      (1e-3, 10)),
-    "c":      ParamSpec("c",      (0,    50)),
-    "Preq":   ParamSpec("Preq",   (1e-2, 200)),
-    "Tthres": ParamSpec("Tthres", (-20,  10)),
-    "Tb":     ParamSpec("Tb",     (-10,  10)),
-    "Fcrit":  ParamSpec("Fcrit",  (1.0,  2000))
-}
 
-EOS_MODEL_SPEC: dict[str, ParamSpec] = {
-    "Tbase": ParamSpec("Tbase", (-10, 30)),
-    "alpha": ParamSpec("alpha", (0.5, 1.0)),
-    "Fcrit": ParamSpec("Fcrit", (1.0, 2000)),
-    "Pcrit": ParamSpec("Pcrit", (0,   60)),
-    "dp":    ParamSpec("dp",    (0,   100)),
-    "dt":    ParamSpec("dt",    (0,   180))
-}
+POST_SOS_THETA0 = np.array([
+    3.57,
+    1.38,
+    20.17,
+    -10.14,
+    4.03,
+    192
+])
+
+POST_EOS_THETA0 = np.array([
+    20.78,
+    0.99,
+    167.22,
+    12.76,
+    33,
+    63
+])
+
+SOS_MODEL_SPEC: list[ParamSpec] = [
+    ParamSpec("b",      (1e-3, 10)),
+    ParamSpec("c",      (0,    50)),
+    ParamSpec("Preq",   (1e-2, 200)),
+    ParamSpec("Tthres", (-20,  10)),
+    ParamSpec("Tb",     (-10,  10)),
+    ParamSpec("Fcrit",  (1.0,  2000))
+]
+
+EOS_MODEL_SPEC: list[ParamSpec] = [
+    ParamSpec("Tbase", (-10, 30)),
+    ParamSpec("alpha", (0.5, 1.0)),
+    ParamSpec("Fcrit", (1.0, 2000)),
+    ParamSpec("Pcrit", (0,   60)),
+    ParamSpec("dp",    (0,   100)),
+    ParamSpec("dt",    (0,   180))
+]
