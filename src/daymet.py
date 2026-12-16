@@ -1,6 +1,14 @@
 import requests
 import io
 import pandas as pd
+import numpy as np
+
+# Number of days per month in Daymet. Because all years have 365 days
+# in Daymet, February always has 29 days and December always
+# has 30 days.
+DAYMET_DAYS_PER_MONTH = np.array([
+    31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 30
+])
 
 def extract_timeseries(start_year: int, end_year: int, lat: float, lon: float, vars: list[str]) -> pd.DataFrame:
     years_comma_sep = ",".join(map(str, range(start_year, end_year+1))) # inclusive
