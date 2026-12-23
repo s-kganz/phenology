@@ -73,6 +73,7 @@ def model_performance(y_true, y_hat, cycle_length=365):
 
 def sos_swq_tmin_with_softstep(
     tavg: np.ndarray[float], tmin: np.ndarray[float], prcp: np.ndarray[float],
+    dt: float, # delay parameter
     b: float, c: float, # precip sigmoid
     Preq: float, # cumulative precip requirement
     Tthres: float, Tb: float, # temperature forcing parameters
@@ -88,9 +89,13 @@ def sos_swq_tmin_with_softstep(
     # Do this import in the function so dask workers can find 
     # expit.
     from scipy.special import expit
+
+    doy = np.arange(tmin.shape[-1]) + 1
+    doy = doy[np.newaxis, :]
+    dt_k = expit(softstep_sharpness * (doy - dt))
     
     # Precip forcing
-    P_sigmoid = expit(b * (prcp - c))
+    P_sigmoid = expit(b * (prcp - c)) * dt_k
     Sw = np.cumsum(P_sigmoid, axis = -1)
     k = expit(softstep_sharpness * (Sw - Preq))
 

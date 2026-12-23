@@ -68,38 +68,31 @@ def jammalamadaka_sharma_corr(alpha, beta, period=365):
     return num / den
 
 class LinkedForcingModel(pl.LightningModule):
-    SOS_N_PARAMS = 6
+    SOS_N_PARAMS = len(SOS_MODEL_SPEC)
     SOS_LINK_FUNCTIONS = torch.nn.ModuleList([
         ScaledSigmoid(*spec.bounds, 1)
         for spec in SOS_MODEL_SPEC
     ])
 
-    EOS_N_PARAMS = 6
+    EOS_N_PARAMS = len(EOS_MODEL_SPEC)
     EOS_LINK_FUNCTIONS = torch.nn.ModuleList([
         ScaledSigmoid(*spec.bounds, 1)
         for spec in EOS_MODEL_SPEC
     ])
-
-    DOY_MAX = 365
-
-    assert SOS_N_PARAMS == len(SOS_LINK_FUNCTIONS)
-    assert EOS_N_PARAMS == len(EOS_LINK_FUNCTIONS)
     
     def __init__(
-        self, n_features: int, softstep_sharpness: float, loss_alpha: float, loss_beta: float,
+        self, n_features: int, softstep_sharpness: float, loss_beta: float,
         learning_rate: float=0.01, sos_bias_init: torch.Tensor=None, eos_bias_init: torch.Tensor=None
     ):
         super().__init__()
 
         self.softstep_sharpness = softstep_sharpness
-        self.loss_alpha = loss_alpha
         self.loss_beta = loss_beta
         self.learning_rate = learning_rate
 
         self.save_hyperparameters(
             "n_features",
             "softstep_sharpness",
-            "loss_alpha",
             "loss_beta",
             "learning_rate",
             "sos_bias_init",
@@ -120,10 +113,15 @@ class LinkedForcingModel(pl.LightningModule):
                 self.Wb_eos.bias.copy_(eos_bias_init)
 
     def sos_swq_tmin(self, theta, tavg, tmin, prcp, verbose=False):
-        b, c, Preq, Tthres, Tb, Fcrit = torch.split(theta, 1, dim=1)
+        dt, b, c, Preq, Tthres, Tb, Fcrit = torch.split(theta, 1, dim=1)
 
+        # Initial delay
+        doys = torch.arange(tavg.shape[-1])+1
+        doys = doys[None, ...]
+        past_dt_k = torch.sigmoid(self.softstep_sharpness * (doys - dt))
+    
         # Precip forcing
-        P_sigmoid = torch.sigmoid(b * (prcp - c))
+        P_sigmoid = torch.sigmoid(b * (prcp - c)) * past_dt_k
         Sw = torch.cumsum(P_sigmoid, axis = -1)
         k = torch.sigmoid(self.softstep_sharpness * (Sw - Preq))
 
@@ -224,7 +222,7 @@ class LinkedForcingModel(pl.LightningModule):
         
     def forward(self, X, tavg, tmin, prcp, known_sos_doy=None, verbose=False):
         # Check inputs
-        assert tavg.shape[-1] == tmin.shape[-1] == prcp.shape[-1] == self.DOY_MAX
+        assert tavg.shape[-1] == tmin.shape[-1] == prcp.shape[-1]
         
         sos_eta = self.Wb_sos(X)
         sos_theta = torch.stack([f(col) for f, col in zip(self.SOS_LINK_FUNCTIONS, sos_eta.unbind(dim=1))], dim=1)
@@ -248,7 +246,6 @@ class LinkedForcingModel(pl.LightningModule):
         # Divide by 100 to put mse on a similar scale to correlation
         # and shortfall loss.
         mse = angular_mse(y_true, cross_doy, y_true_std) / 100
-        corr  = jammalamadaka_sharma_corr(y_true, cross_doy)
 
         # Penalize failed greenups - get the highest values of Sw and Sf
         Sw = sos_swq_out[1]
@@ -261,14 +258,13 @@ class LinkedForcingModel(pl.LightningModule):
         combined_shortfall = torch.mean(torch.maximum(torch.tensor([0]), prcp_shortfall + temp_shortfall))
 
         # Combine with regularization hyperparameters
-        loss = mse + (self.loss_alpha * corr) + (self.loss_beta * combined_shortfall)
+        loss = mse + (self.loss_beta * combined_shortfall)
         return loss
 
     def _get_eos_loss(self, theta, eos_cdd_out, y_true, y_true_std=None):
         # Predictive accuracy
         cross_doy = eos_cdd_out[-1]
         mse = angular_mse(y_true, cross_doy, y_true_std) / 100
-        corr  = jammalamadaka_sharma_corr(y_true, cross_doy)
 
         # Penalize failed senescence - this model uses the "or" threshold on Sf and Sw
         # so a "failed" senescence penalty is the maximum of these two relative to
@@ -282,7 +278,7 @@ class LinkedForcingModel(pl.LightningModule):
         combined_shortfall = torch.mean(torch.maximum(torch.tensor([0]), torch.maximum(prcp_shortfall, temp_shortfall)))
 
         # Combine with hyperparameters
-        loss = mse + (self.loss_alpha * corr) + (self.loss_beta * combined_shortfall)
+        loss = mse + (self.loss_beta * combined_shortfall)
         return loss
     
     def training_step(self, batch, batch_idx):
