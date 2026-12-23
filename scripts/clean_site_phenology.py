@@ -1,6 +1,7 @@
 import pandas as pd
 import numpy as np
 from skimage.filters import threshold_otsu
+from src.const import WATER_YEAR_START_YDAY
 
 META = pd.read_parquet("data_working/phenocam_site_in_usa.parquet")
 PHENO = pd.read_parquet("data_working/phenocam_site_in_usa_phenology.parquet")
@@ -17,9 +18,16 @@ if __name__ == "__main__":
     date_columns = list(filter(lambda x: x.startswith("transition_"), pheno_clean.columns))
     pheno_clean[date_columns] = pheno_clean[date_columns].apply(pd.to_datetime)
 
-    # Determine calendar year of each transition
+    # Determine phenology year of each transition - our goal is for each rise/fall
+    # cycle to fit within the start of a water-year and the end of the corresponding
+    # calendar year (i.e. Sep 21 YYYY -> Dec 31 (YYYY+1)). These periods overlap from
+    # year to year, so to make them fit better we put senescences in the calendar year
+    # (Oct 30 YYYY becomes YYYY) and greenups in the water year (Oct 30 YYYY becomes YYYY+1).
+    transition_water_year = pheno_clean["transition_50"].dt.year + (pheno_clean["transition_50"].dt.day_of_year > WATER_YEAR_START_YDAY)
+    transition_cal_year   = pheno_clean["transition_50"].dt.year
+    
     pheno_clean = pheno_clean.assign(
-        transition_year = lambda x: x.transition_50.dt.year
+        transition_year = lambda x: np.where(x.direction == "rising", transition_water_year, transition_cal_year)
     )
 
     # Determine which sites have a multimodal transition distribution
@@ -41,29 +49,36 @@ if __name__ == "__main__":
 
     pheno_clean["is_multimodal"] = pheno_clean["site"].isin(multi_modal_sites)
 
-    # Keep multimodal rises in the first peak and multimodal falls in the second peak
+    # Due to how we define transition years, the transition DOY is the # of days
+    # since Sep 21 of the transition year.
+    start_of_transition_year = pd.to_datetime(
+        pheno_clean["transition_year"].map(lambda x: f"{x-1}-09-21")
+    )
+    transition_doy = (pheno_clean["transition_50"] - start_of_transition_year).dt.days
+
     rise_threshold = threshold_otsu(
-        pheno_clean[
+        transition_doy[
             (pheno_clean.direction == "rising") &
             (pheno_clean.is_multimodal)
-        ].transition_50.dt.dayofyear.to_numpy()
+        ].to_numpy()
     )
 
     fall_threshold = threshold_otsu(
-        pheno_clean[
+        transition_doy[
             (pheno_clean.direction == "falling") &
             (pheno_clean.is_multimodal)
-        ].transition_50.dt.dayofyear.to_numpy()
+        ].to_numpy()
     )
 
     print(f"# multimodal sites: {multi_modal_sites.size}")
+    print(f"({", ".join(multi_modal_sites)})")
     print(f"Rising threshold DOY: {rise_threshold}")
     print(f"Falling threshold DOY: {fall_threshold}")
 
     pheno_clean = pheno_clean[
         (~pheno_clean.is_multimodal) |
-        ((pheno_clean.direction == "rising") & (pheno_clean.transition_50.dt.dayofyear <= rise_threshold)) |
-        ((pheno_clean.direction == "falling") & (pheno_clean.transition_50.dt.dayofyear >= fall_threshold))
+        ((pheno_clean.direction == "rising") & (transition_doy <= rise_threshold)) |
+        ((pheno_clean.direction == "falling") & (transition_doy >= fall_threshold))
     ]
 
     # Exclude transition dates with high uncertainty

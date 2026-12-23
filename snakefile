@@ -1,10 +1,18 @@
 
 rule all:
     input:
-        "data_working/phenocam_site_in_usa.parquet",
-        "data_working/phenocam_site_in_usa_grass.parquet",
+        "data_working/phenocam_site_in_usa_phenology_dailyclimate_calyear.parquet",
+        "data_working/phenocam_site_in_usa_phenology_dailyclimate_wateryear.parquet"
+
+rule combine_phenology_climate:
+    input:
         "data_working/phenocam_site_in_usa_climate.parquet",
-        "data_working/phenocam_site_in_usa_phenology_clean.parquet"
+        "data_working/phenocam_site_in_usa_phenology_clean.parquet",
+        "data_working/phenocam_site_in_usa_grass.parquet"
+    output:
+        "data_working/phenocam_site_in_usa_phenology_dailyclimate_phenoyear.parquet",
+    script:
+        "scripts/combine_phenology_climate.py"
 
 rule get_site_meta:
     input:
